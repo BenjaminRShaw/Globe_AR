@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AR Earth Globe</title>
+
+<style>
+body {
+    margin: 0;
+    overflow: hidden;
+    font-family: Arial, sans-serif;
+}
+
+#overlay {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    z-index: 10;
+    color: white;
+    background: rgba(0,0,0,0.6);
+    padding: 10px;
+    border-radius: 8px;
+}
+
+button {
+    padding: 10px 16px;
+    font-size: 16px;
+}
+</style>
+</head>
+<body>
+
+<div id="overlay">
+    <button id="startAR">Start AR</button>
+</div>
+
+<script type="module">
+
+import * as THREE from 'https://unpkg.com/three@0.160.0/build/three.module.js';
+
+let camera;
+let scene;
+let renderer;
+let globe;
+let xrRefSpace;
+let hitTestSource = null;
+let hitTestSourceRequested = false;
+
+init();
+
+function init() {
+
+    scene = new THREE.Scene();
+
+    camera = new THREE.PerspectiveCamera(
+        70,
+        window.innerWidth / window.innerHeight,
+        0.01,
+        50
+    );
+
+    renderer = new THREE.WebGLRenderer({
+        antialias: true,
+        alpha: true
+    });
+
+    renderer.setPixelRatio(window.devicePixelRatio);
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.xr.enabled = true;
+
+    document.body.appendChild(renderer.domElement);
+
+    const ambient = new THREE.AmbientLight(0xffffff, 2);
+    scene.add(ambient);
+
+    const sun = new THREE.DirectionalLight(0xffffff, 5);
+    sun.position.set(5, 3, 4);
+    scene.add(sun);
+
+    createEarth();
+
+    document
+        .getElementById('startAR')
+        .addEventListener('click', startAR);
+
+    renderer.setAnimationLoop(render);
+}
+
+function createEarth() {
+
+    const textureLoader = new THREE.TextureLoader();
+
+    const earthTexture =
+        textureLoader.load(
+            'https://threejs.org/examples/textures/planets/earth_atmos_2048.jpg'
+        );
+
+    const geometry = new THREE.SphereGeometry(
+        0.5,
+        128,
+        128
+    );
+
+    const material = new THREE.MeshStandardMaterial({
+        map: earthTexture,
+        roughness: 1.0,
+        metalness: 0.0
+    });
+
+    globe = new THREE.Mesh(
+        geometry,
+        material
+    );
+
+    globe.position.set(0, 0, -1);
+
+    scene.add(globe);
+}
+
+async function startAR() {
+
+    if (!navigator.xr) {
+        alert("WebXR not supported");
+        return;
+    }
+
+    const session =
+        await navigator.xr.requestSession(
+            "immersive-ar",
+            {
+                requiredFeatures: [
+                    "hit-test"
+                ]
+            }
+        );
+
+    renderer.xr.setSession(session);
+
+    xrRefSpace =
+        await session.requestReferenceSpace(
+            "local"
+        );
+
+    session.addEventListener(
+        "select",
+        placeGlobe
+    );
+
+    document.getElementById(
+        "overlay"
+    ).style.display = "none";
+}
+
+async function placeGlobe() {
+
+    globe.position.set(
+        0,
+        0,
+        -1
+    );
+}
+
+function render(timestamp, frame) {
+
+    if (frame) {
+
+        const session =
+            renderer.xr.getSession();
+
+        if (
+            hitTestSourceRequested === false
+        ) {
+
+            session
+                .requestReferenceSpace(
+                    'viewer'
+                )
+                .then(function (
+                    referenceSpace
+                ) {
+
+                    session
+                        .requestHitTestSource({
+                            space:
+                                referenceSpace
+                        })
+                        .then(function (
+                            source
+                        ) {
+
+                            hitTestSource =
+                                source;
+                        });
+                });
+
+            session.addEventListener(
+                'end',
+                function () {
+
+                    hitTestSourceRequested =
+                        false;
+
+                    hitTestSource =
+                        null;
+                }
+            );
+
+            hitTestSourceRequested = true;
+        }
+
+        globe.rotation.y += 0.001;
+    }
+
+    renderer.render(
+        scene,
+        camera
+    );
+}
+
+window.addEventListener(
+    'resize',
+    () => {
+
+        camera.aspect =
+            window.innerWidth /
+            window.innerHeight;
+
+        camera.updateProjectionMatrix();
+
+        renderer.setSize(
+            window.innerWidth,
+            window.innerHeight
+        );
+    }
+);
+
+</script>
+
+</body>
+</html>
